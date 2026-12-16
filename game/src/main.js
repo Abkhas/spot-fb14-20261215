@@ -1,32 +1,40 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s steps
-// (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
-// moves between four screens: title, play, paused and game over.
-//
-// ?seed=N fixes the falling pattern. ?shot=start|play|end (with &seed=N) stages that scene
-// instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, LIVES, STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld, EVENT_HIT, EVENT_OVER } from './world.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// Boot and the one loop: input becomes actions, the clock advances the run in real seconds, and
+// the renderer paints what the run holds. ?shot=cover|tools|atlas|finale stages one of the four
+// screenshot scenes, paints it, and sets window.__shotReady for the capture.
+import { FRAME, LAYOUT } from './config.js';
+import { createRun } from './engine.js';
+import { createInput } from './input.js';
+import { buildWorld } from './layout.js';
+import { createRenderer } from './render.js';
 import { stageShot } from './shots.js';
-
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
-const MAX_FRAME = 0.25;
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
+const world = buildWorld();
+const run = createRun(world);
 const renderer = createRenderer(canvas);
+
+const PANEL_W = 478;
+const PANEL_H = 437;
+
+/** Which panel a click in the frame lands in, and where inside it (panel-local coordinates). */
+function panelAt(x, y) {
+  const top = LAYOUT.top - LAYOUT.tab + LAYOUT.tab + LAYOUT.frame;
+  for (const side of [0, 1]) {
+    const left = LAYOUT.left + side * (LAYOUT.panelW + LAYOUT.gutter) + LAYOUT.frame;
+    if (x >= left && x < left + PANEL_W && y >= top && y < top + PANEL_H) {
+      return { side, x: x - left, y: y - top };
+    }
+  }
+  return null;
+}
 
 function readBest() {
   try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+    return Number.parseInt(window.localStorage.getItem('twin-desert-caravan-oasis.best') ?? '0', 10) || 0;
   } catch {
     return 0;
   }
@@ -34,101 +42,76 @@ function readBest() {
 
 function saveBest(value) {
   try {
-    window.localStorage.setItem(BEST_KEY, String(value));
+    window.localStorage.setItem('twin-desert-caravan-oasis.best', String(value));
   } catch {
     // Storage can be off (private windows): the best score then lasts this visit only.
   }
 }
 
-function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-}
-
 function runGame() {
-  const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
-  let best = readBest();
-  let accumulator = 0;
+  run.state.best = readBest();
+
+  function announce() {
+    const s = run.state;
+    status.textContent = `${s.found} found, ${s.left} left, ${s.points} points. ${s.message ?? ''}`;
+  }
+
+  createInput(
+    canvas,
+    FRAME,
+    renderer.view,
+    (name) => {
+      run.action(name);
+      if (run.state.screen === 'over' && run.state.points > run.state.best) {
+        run.state.best = run.state.points;
+        saveBest(run.state.best);
+      }
+      announce();
+    },
+    (x, y) => {
+      const spot = panelAt(x, y);
+      if (spot) run.click(spot.side, spot.x, spot.y);
+      else if (run.state.screen === 'title') run.action('confirm');
+      announce();
+    },
+  );
+
   let last = performance.now();
-
-  // Screen readers (and anyone watching the page's text) hear the screen changes and each hit.
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function startGame() {
-    world.reset();
-    accumulator = 0;
-    screen = SCREEN_PLAY;
-    announce(`Playing. ${LIVES} lives.`);
-  }
-
-  function endGame() {
-    screen = SCREEN_OVER;
-    if (world.state.score > best) {
-      best = world.state.score;
-      saveBest(best);
-    }
-    announce(`Game over. Score ${world.state.score}. Best ${best}.`);
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
-    }
-  }
-
-  function step() {
-    if (screen === SCREEN_TITLE) {
-      world.step(STEP, 0, true);
-      return;
-    }
-    const events = world.step(STEP, input.direction(), false);
-    if (events & EVENT_OVER) endGame();
-    else if (events & EVENT_HIT) announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
-  }
-
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
-    handleActions();
-    if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
-        step();
-        accumulator -= STEP;
-      }
-    } else {
-      accumulator = 0;
-    }
-    renderer.draw(world.state, screen, best);
+    run.tick(dt);
+    renderer.draw(run.state);
   }
-
-  // Leaving the tab pauses a running game rather than letting blocks fall unseen.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
-  });
-
-  announce('Block Dodger. Press Space or click to start.');
+  announce();
   requestAnimationFrame(frame);
 }
 
-if (shot) runShot(shot);
-else runGame();
+async function runShot(name) {
+  // the validator's report (copied next to the game by tools/capture.mjs); the finale stamp then
+  // shows its real result, and stays away when the file is not there
+  try {
+    const response = await fetch('./validator-report.json');
+    if (response.ok) globalThis.__validatorReport = await response.json();
+  } catch {
+    // not served: the finale simply has no stamp
+  }
+  stageShot(name, run);
+  renderer.draw(run.state);
+  // The exact frame, as a data URL: tools/capture.mjs reads it from the DOM and writes the PNG.
+  // (A headless screen capture of this canvas comes out blank, so the pixels are exported here.)
+  const png = canvas.toDataURL('image/png');
+  const pre = document.createElement('pre');
+  pre.id = 'shot';
+  pre.hidden = true;
+  pre.textContent = png;
+  document.body.appendChild(pre);
+  document.title = `shot ${name} ${run.state.found}/${run.state.left} overlay=${run.state.overlay}`;
+  window.__shotReady = true;
+}
+
+export function runBoot() {
+  if (shot) runShot(shot).catch((error) => { document.title = `ERR ${error.message}`; });
+  else runGame();
+}

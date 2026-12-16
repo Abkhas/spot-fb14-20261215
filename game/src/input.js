@@ -1,53 +1,42 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Keyboard and pointer input. Keys and clicks map onto the game's named actions and panel
+// coordinates; nothing here knows the game's rules.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+const KEYS = {
+  Enter: 'confirm',
+  Space: 'confirm',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  KeyH: 'hint',
+  KeyL: 'lens',
+  Digit1: 'one',
+  Digit2: 'two',
+  Digit3: 'three',
+  KeyR: 'restart',
+  KeyP: 'pause',
+  KeyM: 'atlas',
+  KeyB: 'one',
+  KeyA: 'two',
+  Escape: 'pause',
+};
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
-
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
-
+/**
+ * Listen on window for keys and on canvas for clicks. `onAction(name)` gets each named action;
+ * `onClick(x, y)` gets a click in the 1024x640 frame's coordinates.
+ */
+export function createInput(canvas, frame, view, onAction, onClick) {
   window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
+    const name = KEYS[event.code];
+    if (!name) return;
     event.preventDefault();
+    if (!event.repeat) onAction(name);
   });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
+  canvas.addEventListener('pointerdown', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = canvas.width / rect.width;
+    const fx = ((event.clientX - rect.left) * ratio - view.x) / view.scale;
+    const fy = ((event.clientY - rect.top) * ratio - view.y) / view.scale;
+    if (fx >= 0 && fx <= frame.width && fy >= 0 && fy <= frame.height) onClick(fx, fy);
   });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
-  });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
-  });
-
-  return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
-  };
 }

@@ -1,61 +1,32 @@
-// Every tuning number and colour in one place. The playfield is a fixed 1280x720 logical area;
-// the renderer scales it to the window, so no rule below depends on the screen size.
+// Every tuning number and colour in one place. The game is a fixed 1024x640 logical frame; the
+// renderer scales it to the window, so no rule depends on the screen size.
 
-export const FIELD = { width: 1280, height: 720, groundY: 664 };
+export const FRAME = { width: 1024, height: 640 };
 
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
+/** The simulation's fixed step, in seconds. */
 export const STEP = 1 / 60;
 
-export const PLAYER = {
-  width: 72,
-  height: 24,
-  speed: 560,
-  invulnerable: 1.5,
+/** Header, panels and footer geometry, in frame pixels. */
+export const LAYOUT = {
+  header: 52,
+  gutter: 8,
+  frame: 12,
+  panelW: 503,
+  panelH: 464,
+  tab: 24,
+  footer: 95,
+  left: 8,
+  top: 52 + 24,
 };
 
-export const LIVES = 3;
+/** Time, in seconds: the clock per set, the penalty for a wrong click, and the hint charge. */
+export const TIME = { set: 95, wrongClick: 5 };
 
-export const BLOCK = {
-  minWidth: 40,
-  maxWidth: 110,
-  height: 36,
-  speed: 240,
-  speedPerLevel: 30,
-  speedJitter: 90,
-  interval: 0.55,
-  intervalScale: 0.88,
-  minInterval: 0.14,
-  dodgePoints: 1,
-};
+/** Base points per find for a scene of `count` differences, by how many are still left. */
+export const POINTS = { base: 10, perLeft: 1, streakStep: 2, streakMax: 6 };
 
-export const COIN = {
-  size: 24,
-  speed: 190,
-  speedPerLevel: 14,
-  interval: 1.4,
-  intervalJitter: 0.8,
-  points: 10,
-};
-
-/** Seconds of play per level, and the last level: speeds and spawn rates stop growing there. */
-export const LEVEL = { seconds: 12, max: 12 };
-
-/** How many falling things can exist at once; the pool is allocated once, at boot. */
-export const POOL_SIZE = 64;
-
-export const PALETTE = {
-  backdrop: '#11141b',
-  sky: '#1b1f2a',
-  ground: '#2a3040',
-  player: '#4fc3f7',
-  block: '#e5534b',
-  coin: '#f2c94c',
-  panel: '#252b38',
-  text: '#eef1f5',
-  muted: '#8b93a3',
-};
-
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+export const FONT_STACK = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
+export const MONO_STACK = '"Consolas", "Courier New", monospace';
 
 /** Where the best score is kept between visits (this browser only). */
-export const BEST_KEY = 'block-dodger.best';
+export const BEST_KEY = 'twin-desert-caravan-oasis.best';
